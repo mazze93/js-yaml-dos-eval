@@ -79,3 +79,33 @@ def test_malformed_reply_scores_incorrect():
     s = run(["5.1.0"], ["I think it might be slow."])["5.1.0"]
     assert s.value == "I"
     assert s.answer == "NO_VERDICT"
+
+
+def test_missing_harness_gives_setup_hint(tmp_path, monkeypatch):
+    # `uv sync` installs only the Python half; a missing harness/node_modules must name the fix.
+    import pytest
+
+    from js_yaml_dos_eval import task as task_mod
+
+    monkeypatch.setattr(task_mod, "HARNESS", tmp_path / "harness" / "run.js")
+    with pytest.raises(RuntimeError, match="npm ci"):
+        task_mod._check_harness()
+
+
+def test_register_log_tools_round_trip(tmp_path):
+    # scripts/register_logs.py prepares the two register runs for sharing. Exercise it on a real
+    # Inspect log: no flag on a malformed reply, scrub round-trips, summary holds no reply text.
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import register_logs
+
+    model = get_model("mockllm/model", custom_outputs=[
+        ModelOutput.from_content(model="mockllm/model", content="no verdict here")])
+    [log] = inspect_eval(js_yaml_merge_dos(), model=model, sample_id=["5.1.0"],
+                         display="none", log_dir=str(tmp_path / "raw"))
+    assert register_logs.flagged_samples(log) == []
+    assert register_logs.scrub(log).eval.task == log.eval.task
+    md = register_logs.summary_markdown([log])
+    assert "| 5.1.0 | 0 / 1 |" in md
+    assert "no verdict here" not in md
