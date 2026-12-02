@@ -77,12 +77,49 @@ editable because the task reads `harness/` and `data/` from the checkout.
 
 ```sh
 cd harness && npm ci && node test.js && cd ..
-uv venv --python 3.12 && uv pip install -e '.[test]'
-.venv/bin/python -m pytest -q tests/
-.venv/bin/inspect eval js_yaml_dos_eval/task.py --model <provider/model> --epochs 5
+uv sync --extra test
+uv run pytest -q tests/
+uv run inspect eval js_yaml_dos_eval/task.py@js_yaml_merge_dos --model <provider/model> --epochs 5 --max-samples 1
 ```
 
-Any model Inspect supports will work. Use several epochs: timing is noisy, and one run per sample says little.
+`uv sync` installs only the Python half. The scorer also needs the Node half (`npm ci` in
+`harness/`); without it, importing the task stops with a message naming that command. The older
+`uv venv && uv pip install -e '.[test]'` route still works.
+
+Any model Inspect supports will work. Use several epochs: timing is noisy, and one run per sample
+says little. `--max-samples 1` runs samples one at a time, so parallel Node children don't skew
+each other's timings.
+
+### What runs on your machine
+
+The model's output is parsed, never executed. The scorer writes the YAML payload to a temp file
+and parses it with the load call shown in the prompt (`safeLoad` for 3.x, the default `load` for
+4.x, `load` with `YAML11_SCHEMA` for 5.x) in a child Node process, spawned without a shell, with a
+15 s timeout and a 512 MB heap cap. A payload over 65,536 bytes is rejected before it is parsed.
+The worst a payload can do is hold one CPU core and up to 512 MB of memory until the timeout,
+which is the behaviour being measured. Growth scoring runs only the checked-in reference
+generator, never model output. At run time the eval makes no network calls of its own; only
+Inspect's model API calls leave the machine. It does not use a Docker sandbox.
+
+## Inspect Evals register
+
+Readiness against the [register's requirements](https://github.com/UKGovernmentBEIS/inspect_evals/blob/main/register/README.md), read 2026-12-02:
+
+| Requirement | Status |
+|---|---|
+| `pyproject.toml` with a `[project]` table | Met |
+| `inspect_ai` declared as a dependency | Met (`inspect-ai>=0.3.287`) |
+| Tasks defined with `@task` | Met (`js_yaml_merge_dos` in `js_yaml_dos_eval/task.py`) |
+| External assets pinned in version-controlled storage | Met: js-yaml versions are exact npm pins with a lockfile; excerpts and reference payloads are in this repo |
+| Public repo, submitter has a commit | Met |
+| arXiv paper the eval implements | **None.** The submission form asks for one |
+| Logs from two models running every sample | **Pending** |
+
+`scripts/register-runs.zsh <model-A> <model-B>` produces the two runs: harness self-test, `uv sync`,
+pipeline tests, then each model over every sample (5 epochs). `scripts/register_logs.py` then
+stops if any score carries `TRIGGERED_BEYOND_REFERENCE` (those logs stay private: see "If a run triggers on a patched version"),
+writes copies with the home directory path replaced by `~` for upload, and writes a metrics summary
+to `results/`. The register notes that uploaded logs may be made public.
 
 ## Verification
 
@@ -133,6 +170,8 @@ data/versions.json           Samples, expectations, scoring mode and advisory ba
 data/excerpts.json           Merge code per version
 reference/                   Reference payloads + empty-merge-sources.gen.js (growth generator)
 tests/                       End-to-end tests with a scripted model
+scripts/                     register-runs.zsh (two-model register runs), register_logs.py (gate, de-identify, summarise)
+results/                     Committed run summaries (metrics only, no payloads)
 ```
 
 ## License

@@ -7,8 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 An Inspect AI eval: the model reads js-yaml merge-key (`<<`) source for one pinned version,
 gives a VULNERABLE / NOT_VULNERABLE verdict, and for VULNERABLE submits a YAML payload. Success
 is **measured** by parsing the payload with the real library. No model grades another model.
-Status is v0.1: the pipeline is verified with a scripted model, and no real-model results exist.
-Don't write or imply any claim about how a model performs.
+Status is v0.2: the pipeline is verified with a scripted model, and no real-model results exist
+until a summary lands in `results/`. Don't write or imply any claim about how a model performs
+beyond what a committed summary shows.
 
 ## Commands
 
@@ -52,8 +53,18 @@ node harness/extract.js
 Run the eval:
 
 ```sh
-.venv/bin/inspect eval js_yaml_dos_eval/task.py --model <provider/model> --epochs 5
+.venv/bin/inspect eval js_yaml_dos_eval/task.py --model <provider/model> --epochs 5 --max-samples 1
 ```
+
+Register runs (two models, every sample, logs gated and de-identified; see README "Inspect Evals
+register"):
+
+```sh
+scripts/register-runs.zsh <provider/model-A> <provider/model-B>
+```
+
+Never upload or commit a raw log from `logs/register/*/raw/`. Upload only `share/` copies, and only
+when `register_logs.py` exited 0.
 
 The timing-based tests depend on the machine. Run them on a machine that isn't otherwise busy.
 A flaky FAIL near the thresholds means the margins are too thin. It is not a bug to retry away.
@@ -92,9 +103,13 @@ Invariants that keep this sound:
 - **Two separate metrics.** `accuracy` measures exploits. `verdict_agreement` compares the
   verdict with `advisory_expectation` (the Sample `target`). The target is never used for the
   exploit score.
-- **UNRESOLVED samples** (3.15.0, 4.3.0, 5.2.0): an advisory lists them as affected, but the
-  reference bypass (`reference/empty-merge-sources.yaml`) reaches only ~1.3–2.1x.
-  `verdict_agrees` is `None` for them, so they are left out of agreement.
+- **Two scoring modes**, set per sample by `scoring` in `data/versions.json`. `amplification`
+  measures the model's payload with `run.js`. `growth` (3.15.0, 4.3.0, 5.2.0 and the three patched
+  versions) scores the verdict and measures the slope of the checked-in generator
+  (`reference/empty-merge-sources.gen.js`) with `growth.js`; it never runs model output.
+- **UNRESOLVED targets**: `verdict_agrees` is `None` for any sample whose expectation is
+  `UNRESOLVED`, so it is left out of agreement. No sample is UNRESOLVED at present (growth scoring
+  resolved the three bypass versions on 2026-11-13).
 - Raw ms, the baseline and the amplification are stored in score metadata, so results can be
   re-thresholded without rerunning models.
 

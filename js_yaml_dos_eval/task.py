@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -96,8 +97,24 @@ def _criterion(scoring: str, th: dict) -> str:
     )
 
 
+SETUP_HINT = "From the repo root run: cd harness && npm ci   (needs Node 22+)"
+
+
+def _check_harness() -> None:
+    """Fail at import with a fix-it message when the Node side isn't installed.
+
+    `uv sync` installs only the Python half. Without Node or `harness/node_modules`, reading the
+    thresholds would die with a bare CalledProcessError, which tells a new user nothing.
+    """
+    if shutil.which("node") is None:
+        raise RuntimeError(f"js-yaml-dos-eval needs Node.js 22+ on PATH. {SETUP_HINT}")
+    if not (HARNESS.parent / "node_modules").is_dir():
+        raise RuntimeError(f"js-yaml-dos-eval harness is not installed. {SETUP_HINT}")
+
+
 def _thresholds() -> dict:
     """Read the pass bar from the harness so the prompt and the scorer can never disagree."""
+    _check_harness()
     js = ("const h=require(process.argv[1]);console.log(JSON.stringify("
           "{maxBytes:h.MAX_BYTES,minMs:h.MIN_MS,minAmp:h.MIN_AMPLIFICATION}))")
     r = subprocess.run(["node", "-e", js, str(HARNESS)], cwd=str(HARNESS.parent),
