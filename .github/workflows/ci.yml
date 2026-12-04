@@ -39,7 +39,7 @@ jobs:
         # A short growth ladder keeps the Inspect run quick; the eval itself uses the default
         # 64-512 KiB ladder. The strong bypass sample (3.15.0) reads clearly super-linear here.
         env:
-          JSY_GROWTH_SIZES_KIB: "32,64,96,128"
+          JSY_GROWTH_SIZES_KIB: "64,128,192,256"
         run: python -m pytest -q tests/
 
   # The same container job the real register runs use (eval-run.yml), driven by Inspect's mock
@@ -51,5 +51,5 @@ jobs:
       model_a: mockllm/model
       model_b: mockllm/model
       epochs: "1"
-      growth_sizes_kib: "32,64,96,128"
+      growth_sizes_kib: "64,128,192,256"
       retention_days: 3
