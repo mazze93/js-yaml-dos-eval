@@ -143,7 +143,7 @@ handles that as follows:
 - `eval-share` (the de-identified logs and the metrics summary) is uploaded in the clear only
   when the run exits 0.
 - Exit 3 (`TRIGGERED_BEYOND_REFERENCE`) keeps only the encrypted bundle.
-- The public job log shows step headers and pass lines, never model replies or payloads.
+- The public job log shows step headers, pass lines and the scripted tests' failure summary, never model replies or payloads.
 
 A GitHub-hosted runner is a different machine from a Mac. The timing bars are relative (each
 payload is compared with a benign document on the same machine), and the run's step summary

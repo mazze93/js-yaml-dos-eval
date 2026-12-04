@@ -15,7 +15,8 @@
 #   - eval-share: the de-identified logs and the metrics summary, in the clear. Uploaded only when
 #     the run exits 0. Exit 3 (TRIGGERED_BEYOND_REFERENCE, a possible new bug) never uploads
 #     anything readable.
-# The public job log shows only the step headers and pass lines, never model replies or payloads.
+# The public job log shows only the step headers, pass lines and the scripted tests' failure summary,
+# never model replies or payloads.
 
 name: eval-run
 
@@ -148,8 +149,11 @@ jobs:
           code=$?
           set -e
 
-          # Only headers and pass lines reach the public log.
+          # Only headers and pass lines reach the public log, plus pytest's failure summary from step
+          # 3/5. That step runs the scripted tests (mockllm/model, fixed replies), so it never holds a
+          # real model's reply or payload; without it a failing test can't be diagnosed from CI.
           grep -E '^(== |all checks passed|[0-9]+ passed|Done\.)' "$console" || true
+          awk '/^== 3\/5/{on=1; next} /^== /{on=0} on && /^(FAILED|ERROR) |^E  |[0-9]+ failed/' "$console" | head -80 || true
           echo "Container exit code: $code"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
