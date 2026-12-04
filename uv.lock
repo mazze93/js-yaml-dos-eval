@@ -871,7 +871,7 @@ wheels = [
 
 [[package]]
 name = "js-yaml-dos-eval"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "inspect-ai" },
