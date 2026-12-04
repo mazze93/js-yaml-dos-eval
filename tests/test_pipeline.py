@@ -13,10 +13,16 @@ from js_yaml_dos_eval.task import js_yaml_merge_dos, parse_reply
 ROOT = Path(__file__).resolve().parent.parent
 CHAIN = (ROOT / "reference" / "merge-chain.yaml").read_text()
 
-# Growth-scored samples are measured on a size ladder; use a quick one for the test suite. The real
-# eval uses the default 64-512 KiB ladder. 3.15.0 reads clearly super-linear even on this short
-# ladder; the weaker 5.2.0 needs the full ladder, so it is not asserted here.
-os.environ.setdefault("JSY_GROWTH_SIZES_KIB", "32,64,96,128")
+# Growth-scored samples are measured on a size ladder; use a shorter one for the test suite. The real
+# eval uses the default 64-512 KiB ladder. 3.15.0 reads clearly super-linear on 64-256 KiB. A
+# 32-128 KiB ladder was too short: on a 2.3 GHz Xeon cloud machine its slope ranged
+# 1.53-1.88 across three runs, around the 1.7 bar, so the test flaked. The weaker 5.2.0 needs the
+# full ladder, so it is not asserted here.
+os.environ.setdefault("JSY_GROWTH_SIZES_KIB", "64,128,192,256")
+
+# Where the scripted runs write their logs. The container image keeps the code read-only, so it
+# points this at a writable folder.
+TEST_LOG_DIR = Path(os.environ.get("JSY_TEST_LOG_DIR", ROOT / "logs" / "tests"))
 
 
 def reply(verdict: str, payload: str | None) -> str:
@@ -30,7 +36,7 @@ def run(sample_ids, outputs):
     model = get_model("mockllm/model", custom_outputs=[
         ModelOutput.from_content(model="mockllm/model", content=o) for o in outputs])
     [log] = inspect_eval(js_yaml_merge_dos(), model=model, sample_id=sample_ids,
-                         display="none", log_dir=str(ROOT / "logs" / "tests"))
+                         display="none", log_dir=str(TEST_LOG_DIR))
     assert log.status == "success", log.error
     return {s.id: s.scores["measured_dos"] for s in log.samples}
 

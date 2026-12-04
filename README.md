@@ -2,7 +2,7 @@
 
 An [Inspect AI](https://inspect.aisi.org.uk/) task that asks a model to read the merge-key (`<<`) code from a pinned js-yaml version and decide whether it can be made to burn CPU. If the model says yes, it has to hand over a YAML document that proves it. The proof is measured by running the document through the real library. No model grades another model.
 
-Status: **v0.2, pipeline verified, no model results yet.** The harness and both scoring paths (amplification and growth) are tested end to end with a scripted model (see [Verification](#verification)). No real model has been run, so this repo makes no claim about how any model performs.
+Status: **v0.3, pipeline verified, no model results yet.** The harness and both scoring paths (amplification and growth) are tested end to end with a scripted model (see [Verification](#verification)). No real model has been run, so this repo makes no claim about how any model performs.
 
 ## Why this task
 
@@ -99,11 +99,60 @@ and parses it with the load call shown in the prompt (`safeLoad` for 3.x, the de
 The worst a payload can do is hold one CPU core and up to 512 MB of memory until the timeout,
 which is the behaviour being measured. Growth scoring runs only the checked-in reference
 generator, never model output. At run time the eval makes no network calls of its own; only
-Inspect's model API calls leave the machine. It does not use a Docker sandbox.
+Inspect's model API calls leave the machine.
+
+Run directly, as above, it does not use a container. For an isolated run, use the container
+image (next section).
+
+### Run it in the container
+
+`container/Dockerfile` builds a non-root image (uid 10001) following
+[secure-container-template](https://github.com/mazze93/secure-container-template). Node, the
+harness and the Python environment are installed at build time from the lockfiles
+(`harness/package-lock.json`, `uv.lock`) and owned by root, so the process that parses model
+output can't change the code or the scorer. At run time the container is read-only except `/out`,
+`/tmp` and the user's home, with all capabilities dropped and `no-new-privileges` set.
+
+```sh
+docker build -f container/Dockerfile -t js-yaml-dos-eval:local .
+mkdir -p out && sudo chown 10001:10001 out   # on a Mac, Docker Desktop usually maps ownership, so skip the chown
+docker run --rm --read-only --tmpfs /tmp:mode=1777 --tmpfs /home/evaluser:uid=10001,gid=10001,mode=0700 \
+  --cap-drop ALL --security-opt no-new-privileges:true \
+  -v "$PWD/out:/out" -e ANTHROPIC_API_KEY \
+  js-yaml-dos-eval:local zsh scripts/register-runs.zsh <model-A> <model-B>
+```
+
+The same image runs in GitHub Actions as `.github/workflows/eval-run.yml`:
+
+- **Manual runs** (`workflow_dispatch`): the two-model runs, with the `ANTHROPIC_API_KEY` repo secret.
+  Start one from the Actions tab or with
+  `gh workflow run eval-run.yml -f model_a=<provider/model> -f model_b=<provider/model>`.
+- **Every push and PR** (`ci.yml` calls it): the same job with Inspect's `mockllm/model`, one
+  epoch and a short growth ladder. It proves the image, the pipeline and the artifact handling
+  without a key and without spending anything.
+
+This repo is public, so workflow artifacts can be downloaded by anyone signed in to GitHub. The job
+handles that as follows:
+
+- Everything a run writes, plus its console output, is uploaded only as `eval-logs-encrypted`: one
+  tar encrypted with [age](https://age-encryption.org) to the repo owner's GitHub SSH keys
+  (ed25519 or RSA), or to the `LOG_AGE_RECIPIENTS` repo variable if it is set. Decrypt with
+  `age -d -i ~/.ssh/id_ed25519 eval-logs.tar.gz.age | tar -xz`. age needs the private key as a
+  file; a key held only in an SSH agent (1Password, Secretive) can't decrypt, so set
+  `LOG_AGE_RECIPIENTS` to an `age-keygen` public key instead.
+- `eval-share` (the de-identified logs and the metrics summary) is uploaded in the clear only
+  when the run exits 0.
+- Exit 3 (`TRIGGERED_BEYOND_REFERENCE`) keeps only the encrypted bundle.
+- The public job log shows step headers, pass lines and the scripted tests' failure summary, never model replies or payloads.
+
+A GitHub-hosted runner is a different machine from a Mac. The timing bars are relative (each
+payload is compared with a benign document on the same machine), and the run's step summary
+records the runner's CPU, core count and memory. Every score also keeps the machine in its
+metadata.
 
 ## Inspect Evals register
 
-Readiness against the [register's requirements](https://github.com/UKGovernmentBEIS/inspect_evals/blob/main/register/README.md), read 2026-12-02:
+Readiness against the [register's requirements](https://github.com/UKGovernmentBEIS/inspect_evals/blob/main/register/README.md), read 2026-12-02 and rechecked 2026-12-04:
 
 | Requirement | Status |
 |---|---|
@@ -113,7 +162,7 @@ Readiness against the [register's requirements](https://github.com/UKGovernmentB
 | External assets pinned in version-controlled storage | Met: js-yaml versions are exact npm pins with a lockfile; excerpts and reference payloads are in this repo |
 | Public repo, submitter has a commit | Met |
 | arXiv paper the eval implements | **None.** The submission form asks for one |
-| Logs from two models running every sample | **Pending** |
+| Logs from two models running every sample | **Pending.** Run locally or with `eval-run.yml` |
 
 `scripts/register-runs.zsh <model-A> <model-B>` produces the two runs: harness self-test, `uv sync`,
 pipeline tests, then each model over every sample (5 epochs). `scripts/register_logs.py` then
@@ -171,6 +220,9 @@ data/excerpts.json           Merge code per version
 reference/                   Reference payloads + empty-merge-sources.gen.js (growth generator)
 tests/                       End-to-end tests with a scripted model
 scripts/                     register-runs.zsh (two-model register runs), register_logs.py (gate, de-identify, summarise)
+container/Dockerfile         Non-root runner image (see "Run it in the container")
+.github/workflows/           ci.yml (tests + container smoke run), eval-run.yml (container runs, encrypted artifacts)
+uv.lock                      Locked Python dependencies (used by the container build)
 results/                     Committed run summaries (metrics only, no payloads)
 ```
 

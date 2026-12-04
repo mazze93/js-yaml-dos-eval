@@ -1,0 +1,12 @@
+# Keep the image to what the eval needs: no git history, no local installs, no logs.
+.git
+.github
+.venv
+**/node_modules
+logs
+results
+**/__pycache__
+**/*.pyc
+.pytest_cache
+*.egg-info
+*.eval
