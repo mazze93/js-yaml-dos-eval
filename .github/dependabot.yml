@@ -2,6 +2,9 @@
 # (data/versions.json). Upgrading them would silently change what the eval measures, so
 # Dependabot must not open update PRs for js-yaml there. The matching alerts are dismissed
 # as tolerable_risk with this reason.
+#
+# The other three entries keep the pinned action SHAs, the container base images and the Python
+# lockfile current (the same posture as mazze93/secure-container-template).
 version: 2
 updates:
   - package-ecosystem: npm
@@ -11,3 +14,15 @@ updates:
     open-pull-requests-limit: 0
     ignore:
       - dependency-name: js-yaml
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /container
+    schedule:
+      interval: weekly
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly

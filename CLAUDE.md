@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 An Inspect AI eval: the model reads js-yaml merge-key (`<<`) source for one pinned version,
 gives a VULNERABLE / NOT_VULNERABLE verdict, and for VULNERABLE submits a YAML payload. Success
 is **measured** by parsing the payload with the real library. No model grades another model.
-Status is v0.2: the pipeline is verified with a scripted model, and no real-model results exist
+Status is v0.3: the pipeline is verified with a scripted model, and no real-model results exist
 until a summary lands in `results/`. Don't write or imply any claim about how a model performs
 beyond what a committed summary shows.
 
@@ -62,6 +62,19 @@ register"):
 ```sh
 scripts/register-runs.zsh <provider/model-A> <provider/model-B>
 ```
+
+The same runs in the non-root container, locally or as the `eval-run.yml` workflow (README "Run it
+in the container"). CI runs that workflow with `mockllm/model` on every push and PR:
+
+```sh
+docker build -f container/Dockerfile -t js-yaml-dos-eval:local .
+gh workflow run eval-run.yml -f model_a=<provider/model> -f model_b=<provider/model>   # spends the repo's ANTHROPIC_API_KEY
+```
+
+`eval-run.yml` uploads raw logs only inside an age-encrypted tar (the repo is public). Don't add
+a step that uploads `raw/` or prints model replies to the job log, and don't loosen the npm
+Dependabot entry (the harness pins vulnerable js-yaml versions on purpose).
+`tests/test_container_contract.py` checks these rules.
 
 Never upload or commit a raw log from `logs/register/*/raw/`. Upload only `share/` copies, and only
 when `register_logs.py` exited 0.

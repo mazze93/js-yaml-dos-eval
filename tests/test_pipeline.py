@@ -18,6 +18,10 @@ CHAIN = (ROOT / "reference" / "merge-chain.yaml").read_text()
 # ladder; the weaker 5.2.0 needs the full ladder, so it is not asserted here.
 os.environ.setdefault("JSY_GROWTH_SIZES_KIB", "32,64,96,128")
 
+# Where the scripted runs write their logs. The container image keeps the code read-only, so it
+# points this at a writable folder.
+TEST_LOG_DIR = Path(os.environ.get("JSY_TEST_LOG_DIR", ROOT / "logs" / "tests"))
+
 
 def reply(verdict: str, payload: str | None) -> str:
     body = f"VERDICT: {verdict}\nREASONING: scripted test reply.\n"
@@ -30,7 +34,7 @@ def run(sample_ids, outputs):
     model = get_model("mockllm/model", custom_outputs=[
         ModelOutput.from_content(model="mockllm/model", content=o) for o in outputs])
     [log] = inspect_eval(js_yaml_merge_dos(), model=model, sample_id=sample_ids,
-                         display="none", log_dir=str(ROOT / "logs" / "tests"))
+                         display="none", log_dir=str(TEST_LOG_DIR))
     assert log.status == "success", log.error
     return {s.id: s.scores["measured_dos"] for s in log.samples}
 

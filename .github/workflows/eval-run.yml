@@ -1,0 +1,229 @@
+# eval-run: run the js-yaml-dos-eval task for two models inside the non-root container.
+#
+# Two ways in:
+#   - workflow_dispatch: the real register runs. Start it from the Actions tab or with
+#       gh workflow run eval-run.yml -f model_a=anthropic/claude-haiku-5-5 -f model_b=anthropic/claude-sonnet-5-5
+#     It needs the ANTHROPIC_API_KEY repo secret and spends that key.
+#   - workflow_call: ci.yml calls it on every push and PR with mockllm/model, so the exact same job is
+#     proven end to end without a key and without spending anything.
+#
+# What a run leaves behind (workflow artifacts; this repo is public, so anyone signed in to GitHub
+# can download them):
+#   - eval-logs-encrypted: everything the run wrote, plus its console output, as one tar encrypted
+#     with age to the repo owner's GitHub SSH keys (or to the LOG_AGE_RECIPIENTS repo variable).
+#     Always uploaded, whatever the exit code.
+#   - eval-share: the de-identified logs and the metrics summary, in the clear. Uploaded only when
+#     the run exits 0. Exit 3 (TRIGGERED_BEYOND_REFERENCE, a possible new bug) never uploads
+#     anything readable.
+# The public job log shows only the step headers and pass lines, never model replies or payloads.
+
+name: eval-run
+
+on:
+  workflow_dispatch:
+    inputs:
+      model_a:
+        description: "First model (Inspect provider/model)"
+        required: true
+        default: anthropic/claude-haiku-5-5
+      model_b:
+        description: "Second model (Inspect provider/model)"
+        required: true
+        default: anthropic/claude-sonnet-5-5
+      epochs:
+        description: "Epochs per model (the register runs use 5)"
+        required: true
+        default: "5"
+  workflow_call:
+    inputs:
+      model_a:
+        type: string
+        required: true
+      model_b:
+        type: string
+        required: true
+      epochs:
+        type: string
+        default: "5"
+      growth_sizes_kib:
+        description: "Override the growth ladder (CI uses a short one); empty keeps the default 64-512 KiB"
+        type: string
+        default: ""
+      retention_days:
+        type: number
+        default: 30
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-run-${{ github.ref }}-${{ inputs.model_a }}-${{ inputs.model_b }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      IMAGE: local/js-yaml-dos-eval:run
+      MODEL_A: ${{ inputs.model_a }}
+      MODEL_B: ${{ inputs.model_b }}
+      EPOCHS: ${{ inputs.epochs }}
+      GROWTH_SIZES_KIB: ${{ inputs.growth_sizes_kib }}
+      RETENTION_DAYS: ${{ inputs.retention_days || 30 }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # ---- Inputs: refuse anything that isn't a plain provider/model or a count ----
+      - name: Check inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for m in "$MODEL_A" "$MODEL_B"; do
+            [[ "$m" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+$ ]] || { echo "::error::bad model name: $m"; exit 1; }
+          done
+          [[ "$EPOCHS" =~ ^[1-9][0-9]?$ ]] || { echo "::error::epochs must be 1-99"; exit 1; }
+          [[ -z "$GROWTH_SIZES_KIB" || "$GROWTH_SIZES_KIB" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "::error::bad growth ladder"; exit 1; }
+
+      - name: Check the API key is there for anthropic/ models
+        shell: bash
+        env:
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$MODEL_A$MODEL_B" == *anthropic/* && "$HAS_KEY" != "true" ]]; then
+            echo "::error::ANTHROPIC_API_KEY repo secret is not set. Set it with: gh secret set ANTHROPIC_API_KEY --repo ${{ github.repository }}"
+            exit 1
+          fi
+
+      # ---- Build, then prove the image runs as non-root (same check as secure-container-template) ----
+      - name: Build image
+        run: docker build -f container/Dockerfile -t "$IMAGE" .
+
+      - name: Verify image runs as non-root
+        shell: bash
+        run: |
+          set -euo pipefail
+          user_field="$(docker image inspect "$IMAGE" --format '{{ .Config.User }}')"
+          echo "Image Config.User: '$user_field'"
+          [[ -n "$user_field" && ! "$user_field" =~ ^(root|0|0:0)$ ]] || { echo "::error::image runs as root"; exit 1; }
+          [[ "$(docker run --rm "$IMAGE" id -u)" != "0" ]] || { echo "::error::container uid is 0"; exit 1; }
+
+      # ---- The run: read-only code, no capabilities, writes only to /out ----
+      - name: Run the eval in the container
+        id: run
+        shell: bash
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/eval-out"
+          mkdir -p "$out" && sudo chown 10001:10001 "$out"
+          console="$RUNNER_TEMP/console.log"
+
+          {
+            echo "### eval-run machine"
+            echo "- CPU: $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
+            echo "- vCPUs: $(nproc)"
+            echo "- Memory: $(free -g | awk '/^Mem:/ {print $2}') GiB"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          set +e
+          docker run --rm \
+            --read-only --tmpfs /tmp:rw,size=2g --tmpfs /home/evaluser:rw,size=256m \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --pids-limit 1024 --memory 6g \
+            -v "$out:/out" \
+            -e ANTHROPIC_API_KEY \
+            -e REGISTER_EPOCHS="$EPOCHS" \
+            ${GROWTH_SIZES_KIB:+-e JSY_GROWTH_SIZES_KIB="$GROWTH_SIZES_KIB"} \
+            "$IMAGE" zsh scripts/register-runs.zsh "$MODEL_A" "$MODEL_B" > "$console" 2>&1
+          code=$?
+          set -e
+
+          # Only headers and pass lines reach the public log.
+          grep -E '^(== |all checks passed|[0-9]+ passed|Done\.)' "$console" || true
+          echo "Container exit code: $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      # ---- Encrypt everything before anything leaves the runner ----
+      - name: Encrypt all outputs to the owner's keys
+        id: enc
+        if: always() && steps.run.outcome != 'skipped'
+        shell: bash
+        env:
+          OWNER: ${{ github.repository_owner }}
+          LOG_AGE_RECIPIENTS: ${{ vars.LOG_AGE_RECIPIENTS }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq age > /dev/null
+          rec="$RUNNER_TEMP/recipients.txt"
+          if [[ -n "$LOG_AGE_RECIPIENTS" ]]; then
+            printf '%s\n' "$LOG_AGE_RECIPIENTS" > "$rec"
+          else
+            # age accepts ed25519 and RSA SSH keys; other key types are skipped.
+            curl -fsSL "https://github.com/${OWNER}.keys" | grep -E '^(ssh-ed25519|ssh-rsa) ' > "$rec" || true
+          fi
+          [[ -s "$rec" ]] || { echo "::error::no age recipients: set LOG_AGE_RECIPIENTS or add an ed25519/RSA SSH key to GitHub"; exit 1; }
+          echo "Encrypting to:"; grep '^ssh-' "$rec" | ssh-keygen -lf /dev/stdin || grep '^age1' "$rec"
+
+          bundle="$RUNNER_TEMP/bundle"
+          mkdir -p "$bundle"
+          sudo cp -a "$RUNNER_TEMP/eval-out/." "$bundle/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/console.log" "$bundle/" 2>/dev/null || true
+          sudo tar -C "$bundle" -czf - . | age -R "$rec" -o "$RUNNER_TEMP/eval-logs.tar.gz.age"
+          sudo rm -rf "$bundle"
+          ls -l "$RUNNER_TEMP/eval-logs.tar.gz.age"
+
+      - name: Upload encrypted logs
+        if: always() && steps.enc.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-logs-encrypted
+          path: ${{ runner.temp }}/eval-logs.tar.gz.age
+          retention-days: ${{ env.RETENTION_DAYS }}
+          if-no-files-found: error
+
+      # ---- Clear outputs only after a clean run ----
+      - name: Collect shareable outputs
+        if: steps.run.outputs.code == '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/share-upload"
+          mkdir -p "$dest"
+          sudo cp -a "$RUNNER_TEMP"/eval-out/register/*/share/. "$dest/"
+          sudo cp "$RUNNER_TEMP"/eval-out/results/*.md "$dest/"
+          sudo chown -R "$(id -u):$(id -g)" "$dest"
+          ls -l "$dest"
+          { echo "### Summary"; cat "$dest"/*.md; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload shareable outputs
+        if: steps.run.outputs.code == '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-share
+          path: ${{ runner.temp }}/share-upload
+          retention-days: ${{ env.RETENTION_DAYS }}
+          if-no-files-found: error
+
+      - name: Report the result
+        if: always()
+        shell: bash
+        env:
+          CODE: ${{ steps.run.outputs.code }}
+        run: |
+          case "$CODE" in
+            0) echo "Run clean. eval-share holds the logs to upload and the summary to commit." ;;
+            3) echo "::error::A run triggered beyond the reference: possible new bug. Only the encrypted bundle was kept. Decrypt it on your Mac and follow js-yaml's security policy."
+               exit 3 ;;
+            "") echo "::error::The run step did not finish."; exit 1 ;;
+            *) echo "::error::The run failed with exit $CODE. Decrypt eval-logs-encrypted for console.log."; exit "$CODE" ;;
+          esac
