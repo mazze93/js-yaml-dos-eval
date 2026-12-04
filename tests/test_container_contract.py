@@ -5,7 +5,15 @@ These read files only; CI's `container` job proves the image itself by running i
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
+
+# The image leaves .github out (.dockerignore), so inside the container these checks have nothing
+# to read. They run in CI's `test` job, on the checkout.
+if not (ROOT / ".github" / "workflows").is_dir():
+    pytest.skip("no .github/ here (inside the image); checked on the checkout", allow_module_level=True)
+
 DOCKERFILE = (ROOT / "container" / "Dockerfile").read_text()
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 EVAL_RUN = (ROOT / ".github" / "workflows" / "eval-run.yml").read_text()
