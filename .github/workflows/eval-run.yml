@@ -138,7 +138,7 @@ jobs:
 
           set +e
           docker run --rm \
-            --read-only --tmpfs /tmp:rw,size=2g --tmpfs /home/evaluser:rw,size=256m \
+            --read-only --tmpfs /tmp:rw,size=2g,mode=1777 --tmpfs /home/evaluser:rw,size=256m,uid=10001,gid=10001,mode=0700 \
             --cap-drop ALL --security-opt no-new-privileges:true \
             --pids-limit 1024 --memory 6g \
             -v "$out:/out" \

@@ -116,7 +116,7 @@ output can't change the code or the scorer. At run time the container is read-on
 ```sh
 docker build -f container/Dockerfile -t js-yaml-dos-eval:local .
 mkdir -p out && sudo chown 10001:10001 out   # on a Mac, Docker Desktop usually maps ownership, so skip the chown
-docker run --rm --read-only --tmpfs /tmp --tmpfs /home/evaluser \
+docker run --rm --read-only --tmpfs /tmp:mode=1777 --tmpfs /home/evaluser:uid=10001,gid=10001,mode=0700 \
   --cap-drop ALL --security-opt no-new-privileges:true \
   -v "$PWD/out:/out" -e ANTHROPIC_API_KEY \
   js-yaml-dos-eval:local zsh scripts/register-runs.zsh <model-A> <model-B>

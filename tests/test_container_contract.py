@@ -55,3 +55,9 @@ def test_dependabot_does_not_touch_the_pinned_js_yaml_versions():
     for npm in (u for u in updates if u["package-ecosystem"] == "npm"):
         assert npm.get("open-pull-requests-limit") == 0
         assert {"dependency-name": "js-yaml"} in npm.get("ignore", [])
+
+
+def test_eval_user_home_is_writable_in_the_run():
+    # A bare `--tmpfs /home/evaluser` is owned by root, so Inspect can't create
+    # ~/.local/share/inspect_ai and every scripted test fails (CI, 2026-12-04).
+    assert "--tmpfs /home/evaluser:rw,size=256m,uid=10001,gid=10001" in EVAL_RUN
