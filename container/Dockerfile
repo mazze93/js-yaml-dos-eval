@@ -15,7 +15,7 @@
 #     home and /tmp. scripts/register-runs.zsh reads REGISTER_* from the environment set below.
 
 # uv is copied in as a static binary from its official image, pinned to a release.
-FROM ghcr.io/astral-sh/uv:0.11.32 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.12 AS uv
 
 FROM node:26-bookworm-slim
 
