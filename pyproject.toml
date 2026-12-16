@@ -4,13 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "js-yaml-dos-eval"
-version = "0.4.0"
+version = "0.4.1"
 description = "Inspect AI eval: can a model turn js-yaml merge-key source into a measured DoS input?"
 requires-python = ">=3.11"
 dependencies = ["inspect-ai>=0.3.287"]
 
 [project.optional-dependencies]
 test = ["pytest"]
+# Model provider SDKs. Inspect needs the provider's own package to call it; without this extra
+# an anthropic/ run stops at "Anthropic API requires optional dependencies" before any call.
+anthropic = ["anthropic"]
 
 [project.entry-points.inspect_ai]
 js_yaml_dos_eval = "js_yaml_dos_eval.task"
