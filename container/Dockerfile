@@ -45,7 +45,7 @@ RUN cd harness && npm ci --no-audit --no-fund
 
 COPY pyproject.toml uv.lock ./
 COPY js_yaml_dos_eval/ js_yaml_dos_eval/
-RUN uv sync --locked --extra test
+RUN uv sync --locked --extra test --extra anthropic
 
 COPY . .
 RUN rm -rf /tmp/uv-cache

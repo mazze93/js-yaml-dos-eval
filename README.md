@@ -79,7 +79,7 @@ editable because the task reads `harness/` and `data/` from the checkout.
 
 ```sh
 cd harness && npm ci && node test.js && cd ..
-uv sync --extra test
+uv sync --extra test --extra anthropic
 uv run pytest -q tests/
 uv run inspect eval js_yaml_dos_eval/task.py@js_yaml_merge_dos --model <provider/model> --epochs 5 --max-samples 1
 ```
