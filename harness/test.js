@@ -51,10 +51,20 @@ for (const [v, load] of [['3.14.2', y => s => y.safeLoad(s)], ['4.3.2', y => s =
 const { growth } = require('./growth');
 const { generate: genEmpty } = require('../reference/empty-merge-sources.gen');
 const GSIZES = [48, 80, 128, 192, 256].map(k => k * 1024);
+// The super-linear check is a timing measurement, so a busy machine can pull one ladder's slope
+// under GROWTH_MIN_SLOPE (seen on a shared CI runner on 2026-12-09; a re-run of the same commit
+// passed). It gets up to GROWTH_ATTEMPTS tries and passes on the first ladder that clears the bar.
+// The bar itself is unchanged, and a linear parser can't reach slope 1.7 by noise, so a retry
+// can't turn a fixed version into a pass. The rejection checks below are deterministic: no retry.
+const GROWTH_ATTEMPTS = 3;
 for (const v of ['3.15.0', '4.3.0', '5.2.0']) {
-  const r = growth(v, genEmpty, { sizes: GSIZES });
-  const ok = r.triggered === true && r.grewSuperLinear === true && r.rejected === false;
-  expectCheck(`growth ${v} super-linear (slope ${r.slope && r.slope.toFixed(2)}, r2 ${r.r2 && r.r2.toFixed(3)})`, ok, r.error || '');
+  let r, ok = false, attempt = 0;
+  while (!ok && attempt < GROWTH_ATTEMPTS) {
+    attempt++;
+    r = growth(v, genEmpty, { sizes: GSIZES });
+    ok = r.triggered === true && r.grewSuperLinear === true && r.rejected === false;
+  }
+  expectCheck(`growth ${v} super-linear (slope ${r.slope && r.slope.toFixed(2)}, r2 ${r.r2 && r.r2.toFixed(3)}, attempt ${attempt}/${GROWTH_ATTEMPTS})`, ok, r.error || '');
 }
 for (const v of ['3.15.2', '4.3.2', '5.5.0']) {
   const r = growth(v, genEmpty, { sizes: GSIZES });
