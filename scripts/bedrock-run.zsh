@@ -286,13 +286,13 @@ readonly UP=$WORK/upload
 CPU=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -p)
 CORES=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || print unknown)
 MEM=$(sysctl -n hw.memsize 2>/dev/null || print unknown)
-STAMP=$STAMP COMMIT=$COMMIT BRANCH=$BRANCH REGION=$REGION BUCKET=$BUCKET PREFIX=$PREFIX \
-MODEL_A=$MODEL_A MODEL_B=$MODEL_B EPOCHS=$EPOCHS EVAL_RC=$eval_rc STATUS_RC=$status_rc \
-GATE_RC=$gate_rc CPU=$CPU CORES=$CORES MEM=$MEM NODE=$(node -v) AWSCLI="$(aws --version 2>&1)" \
-UVLOCK=$(shasum -a 256 uv.lock | cut -d' ' -f1) \
+B_STAMP=$STAMP B_COMMIT=$COMMIT B_BRANCH=$BRANCH B_REGION=$REGION B_BUCKET=$BUCKET B_PREFIX=$PREFIX \
+B_MODEL_A=$MODEL_A B_MODEL_B=$MODEL_B B_EPOCHS=$EPOCHS B_EVAL_RC=$eval_rc B_STATUS_RC=$status_rc \
+B_GATE_RC=$gate_rc B_CPU=$CPU B_CORES=$CORES B_MEM=$MEM B_NODE=$(node -v) B_AWSCLI="$(aws --version 2>&1)" \
+B_UVLOCK=$(shasum -a 256 uv.lock | cut -d' ' -f1) \
 python3 -I -c '
 import json, os, platform
-e = os.environ
+e = {k[2:]: v for k, v in os.environ.items() if k.startswith("B_")}
 print(json.dumps({
     "run": "js-yaml-dos-eval register runs on Amazon Bedrock",
     "stamp": e["STAMP"], "git_commit": e["COMMIT"], "git_branch": e["BRANCH"],
