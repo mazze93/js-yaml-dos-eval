@@ -1041,7 +1041,7 @@ wheels = [
 
 [[package]]
 name = "js-yaml-dos-eval"
-version = "0.4.1"
+version = "0.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "inspect-ai" },
@@ -1051,17 +1051,21 @@ dependencies = [
 anthropic = [
     { name = "anthropic" },
 ]
+bedrock = [
+    { name = "aiobotocore" },
+]
 test = [
     { name = "pytest" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "aiobotocore", marker = "extra == 'bedrock'", specifier = ">=2.18.0" },
     { name = "anthropic", marker = "extra == 'anthropic'" },
     { name = "inspect-ai", specifier = ">=0.3.287" },
     { name = "pytest", marker = "extra == 'test'" },
 ]
-provides-extras = ["test", "anthropic"]
+provides-extras = ["test", "anthropic", "bedrock"]
 
 [[package]]
 name = "jsonlines"
