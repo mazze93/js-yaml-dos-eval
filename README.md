@@ -172,6 +172,38 @@ stops if any score carries `TRIGGERED_BEYOND_REFERENCE` (those logs stay private
 writes copies with the home directory path replaced by `~` for upload, and writes a metrics summary
 to `results/`. The register notes that uploaded logs may be made public.
 
+### On Amazon Bedrock, with the evidence kept in S3
+
+`scripts/bedrock-run.zsh` runs the same two models (Claude Haiku 5.5 and Sonnet 5.5) through Amazon
+Bedrock with your normal AWS login, so no Anthropic key or GitHub secret is needed. Run it yourself in
+Terminal from the repo:
+
+```sh
+scripts/bedrock-run.zsh                              # full run; stops for your Enter before any paid call
+BEDROCK_PREFLIGHT_ONLY=1 scripts/bedrock-run.zsh     # everything up to the cost estimate, nothing spent
+```
+
+Before any paid call it checks your AWS identity and region, finds the Bedrock ids your account can
+use (a global inference profile first) and their access status, lets you pick an S3 bucket, and
+refuses if the new prefix `js-yaml-dos-eval/bedrock-runs/<UTC stamp>_<commit>/` already holds
+anything. It then runs setup and tests and prints a cost estimate from AWS's public price list
+(source URL and publication date shown and saved). Claude on Bedrock is billed through AWS
+Marketplace, and some promotional credits exclude Marketplace charges.
+
+After the runs, the existing gate decides what is uploaded. Every upload is a conditional write
+(`If-None-Match: *`), so nothing in S3 is ever overwritten:
+
+| Uploaded | When |
+|---|---|
+| `logs-raw-encrypted.tar.gz.age`: raw logs and the console log, age-encrypted | always |
+| `config.json` (commit, models, region, machine), `cost-estimate.json`, `manifest.json` (SHA-256 of each file) | always |
+| `share/*.eval` (home path removed) and `summary.md` | only if the gate passed |
+
+When the gate passes, the summary and manifest are committed to a new branch
+`results/bedrock-run-<stamp>` and opened as a draft PR. The committed manifest lets anyone check the
+S3 objects against their hashes later. Exit 5 means a log did not finish cleanly: the files are still
+uploaded as a record, and the summary's Status column shows which.
+
 ## Verification
 
 Flag fix, v0.4, 2026-12-04 (Linux cloud sandbox; Node 22; inspect-ai 0.3.294; Python 3.12):
@@ -226,7 +258,8 @@ data/versions.json           Samples, expectations, scoring mode and advisory ba
 data/excerpts.json           Merge code per version
 reference/                   Reference payloads + empty-merge-sources.gen.js (growth generator)
 tests/                       End-to-end tests with a scripted model
-scripts/                     register-runs.zsh (two-model register runs), register_logs.py (gate, de-identify, summarise)
+scripts/                     register-runs.zsh (two-model register runs), register_logs.py (gate, de-identify, summarise),
+                             bedrock-run.zsh + bedrock_support.py (Bedrock runs, S3 evidence)
 container/Dockerfile         Non-root runner image (see "Run it in the container")
 .github/workflows/           ci.yml (tests + container smoke run), eval-run.yml (container runs, encrypted artifacts)
 uv.lock                      Locked Python dependencies (used by the container build)

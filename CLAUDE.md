@@ -63,6 +63,14 @@ register"):
 scripts/register-runs.zsh <provider/model-A> <provider/model-B>
 ```
 
+On Amazon Bedrock, with logs, hashes and config kept in the user's S3 bucket (README "On Amazon
+Bedrock"). It stops for the user's Enter before any paid call, so never run it non-interactively
+except with `BEDROCK_PREFLIGHT_ONLY=1`:
+
+```sh
+scripts/bedrock-run.zsh
+```
+
 The same runs in the non-root container, locally or as the `eval-run.yml` workflow (README "Run it
 in the container"). CI runs that workflow with `mockllm/model` on every push and PR:
 
