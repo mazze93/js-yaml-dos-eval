@@ -99,7 +99,7 @@ exec > >(tee -a "$CONSOLE") 2>&1
 
 step "2/12 AWS identity and region"
 aws sts get-caller-identity --output json > "$WORK/aws/identity.json" \
-  || die "no working AWS login; run 'aws sso login' (or set AWS_PROFILE) and try again"
+  || die "no working AWS login. Run 'aws login' (signs in through your browser with your AWS console account), or 'aws sso login' if you use IAM Identity Center, then run this again"
 say "Signed in as: $(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["Arn"])' "$WORK/aws/identity.json")"
 REGION=${AWS_REGION:-${AWS_DEFAULT_REGION:-$(aws configure get region 2>/dev/null || true)}}
 [[ -n $REGION ]] || die "no AWS region; set AWS_REGION (for example us-east-1)"
