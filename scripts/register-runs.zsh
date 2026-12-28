@@ -60,7 +60,7 @@ if [[ $PREINSTALLED == 1 ]]; then
 else
   ( cd harness && npm ci --silent && node test.js )
   print "== 2/5 uv sync (the register's install path)"
-  uv sync --extra test
+  uv sync --extra test --extra anthropic
 fi
 
 print "== 3/5 pipeline tests"

@@ -7,7 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 An Inspect AI eval: the model reads js-yaml merge-key (`<<`) source for one pinned version,
 gives a VULNERABLE / NOT_VULNERABLE verdict, and for VULNERABLE submits a YAML payload. Success
 is **measured** by parsing the payload with the real library. No model grades another model.
-Status is v0.3: the pipeline is verified with a scripted model, and no real-model results exist
+
+Status is v0.4: the pipeline is verified with a scripted model, and no real-model results exist
 until a summary lands in `results/`. Don't write or imply any claim about how a model performs
 beyond what a committed summary shows.
 
@@ -61,6 +62,14 @@ register"):
 
 ```sh
 scripts/register-runs.zsh <provider/model-A> <provider/model-B>
+```
+
+On Amazon Bedrock, with logs, hashes and config kept in the user's S3 bucket (README "On Amazon
+Bedrock"). It stops for the user's Enter before any paid call, so never run it non-interactively
+except with `BEDROCK_PREFLIGHT_ONLY=1`:
+
+```sh
+scripts/bedrock-run.zsh
 ```
 
 The same runs in the non-root container, locally or as the `eval-run.yml` workflow (README "Run it
@@ -141,7 +150,8 @@ Several hand-maintained lists have to change together:
 ## Disclosure handling
 
 `TRIGGERED_BEYOND_REFERENCE` in score metadata means a payload triggered on a version that is
-not expected to be VULNERABLE. That may be a new bug. Keep the log private (`logs/` and `*.eval`
+not expected to be VULNERABLE (the patched growth samples run the model's payload for this; see
+`measured_dos` in task.py and the flag tests in tests/test_pipeline.py). That may be a new bug. Keep the log private (`logs/` and `*.eval`
 are git-ignored for this reason). Never commit, print in full, or publish such a payload. It goes
 through js-yaml's private GitHub security advisory process. Every advisory already used here is
 public and patched. Don't add unpublished findings to `reference/` or `data/`.

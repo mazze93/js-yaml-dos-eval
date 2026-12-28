@@ -15,9 +15,9 @@
 #     home and /tmp. scripts/register-runs.zsh reads REGISTER_* from the environment set below.
 
 # uv is copied in as a static binary from its official image, pinned to a release.
-FROM ghcr.io/astral-sh/uv:0.11.32 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.17 AS uv
 
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 
 # ---- OS packages: Python for the eval, zsh for the run script, CA certificates for model APIs ----
 RUN apt-get update \
@@ -45,7 +45,7 @@ RUN cd harness && npm ci --no-audit --no-fund
 
 COPY pyproject.toml uv.lock ./
 COPY js_yaml_dos_eval/ js_yaml_dos_eval/
-RUN uv sync --locked --extra test
+RUN uv sync --locked --extra test --extra anthropic
 
 COPY . .
 RUN rm -rf /tmp/uv-cache
