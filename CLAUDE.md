@@ -7,6 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 An Inspect AI eval: the model reads js-yaml merge-key (`<<`) source for one pinned version,
 gives a VULNERABLE / NOT_VULNERABLE verdict, and for VULNERABLE submits a YAML payload. Success
 is **measured** by parsing the payload with the real library. No model grades another model.
+
 Status is v0.4: the pipeline is verified with a scripted model, and no real-model results exist
 until a summary lands in `results/`. Don't write or imply any claim about how a model performs
 beyond what a committed summary shows.
