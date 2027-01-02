@@ -174,7 +174,7 @@ to `results/`. The register notes that uploaded logs may be made public.
 
 ### On Amazon Bedrock, with the evidence kept in S3
 
-`scripts/bedrock-run.zsh` runs the same two models (Claude Haiku 5.5 and Sonnet 5.5) through Amazon
+`scripts/bedrock-run.zsh` runs two models (Claude Haiku 5.5 and Sonnet 5.5 by default) through Amazon
 Bedrock with your normal AWS login, so no Anthropic key or GitHub secret is needed. Run it yourself in
 Terminal from the repo:
 
@@ -190,6 +190,23 @@ anything. It then runs setup and tests and prints a cost estimate from AWS's pub
 (source URL and publication date shown and saved). Claude on Bedrock is billed through AWS
 Marketplace, and some promotional credits exclude Marketplace charges.
 
+Every call is capped at 32,000 output tokens, for every model, so the estimate's "ceiling" is a real
+limit apart from retries. The summary counts replies cut off at that cap, because one can lose its
+payload and score as a miss.
+
+**Other models.** Set `BEDROCK_MODEL_A` and `BEDROCK_MODEL_B` to Claude, OpenAI GPT or Nova 2 ids:
+
+```sh
+BEDROCK_MODEL_A=global.openai.gpt-6-luna BEDROCK_MODEL_B=global.openai.gpt-6.1-sol scripts/bedrock-run.zsh
+```
+
+**First-time account setup.** Claude and GPT each need an agreement before the first run. Read the
+offer (`aws bedrock list-foundation-model-agreement-offers --model-id <id>`), accept it with
+`aws bedrock create-foundation-model-agreement --model-id <id> --offer-token <token>`, then wait for
+`aws bedrock get-foundation-model-availability --model-id <id>` to say `AVAILABLE`. An account can
+still have a tokens-per-minute quota of 0 for a model. The script checks that and stops, because
+every call would fail with "is not available for this account".
+
 After the runs, the existing gate decides what is uploaded. Every upload is a conditional write
 (`If-None-Match: *`), so nothing in S3 is ever overwritten:
 
@@ -199,7 +216,7 @@ After the runs, the existing gate decides what is uploaded. Every upload is a co
 | `config.json` (commit, models, region, machine), `cost-estimate.json`, `manifest.json` (SHA-256 of each file) | always |
 | `share/*.eval` (home path removed) and `summary.md` | only if the gate passed |
 
-When the gate passes, the summary and manifest are committed to a new branch
+When the gate passes and every log finished, the summary and manifest are committed to a new branch
 `results/bedrock-run-<stamp>` and opened as a draft PR. The committed manifest lets anyone check the
 S3 objects against their hashes later. Exit 5 means a log did not finish cleanly: the files are still
 uploaded as a record, and the summary's Status column shows which.

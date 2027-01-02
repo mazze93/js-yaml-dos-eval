@@ -119,3 +119,76 @@ def test_bedrock_extra_installs_botocore_crt():
     assert "botocore[crt]" in project["optional-dependencies"]["bedrock"]
     lock = tomllib.loads((ROOT / "uv.lock").read_text())
     assert "awscrt" in {p["name"] for p in lock["package"]}
+
+
+# --- GPT, Nova and quotas -----------------------------------------------------------------------
+
+LUNA = "global.openai.gpt-6-luna"
+SOL_US = "us.openai.gpt-6.1-sol"
+NOVA = "global.amazon.nova-2-lite-v1:0"
+
+
+def test_labels_match_the_names_aws_uses():
+    assert bs.labels_for(HAIKU)["quota"] == "Anthropic Claude Haiku 5.5"
+    assert bs.labels_for(LUNA)["price"] == "OpenAI GPT-6 Luna (Amazon Bedrock Edition)"
+    assert bs.labels_for(SOL_US)["quota"] == "GPT-6.1 Sol"
+    assert bs.labels_for(NOVA) == {"quota": "Amazon Nova 2 Lite", "price": "Nova2.0Lite", "list": "aws"}
+    with pytest.raises(ValueError):
+        bs.labels_for("us.meta.llama4-scout-17b-instruct-v1:0")
+
+
+def test_zero_quota_is_refused_on_the_route_in_use(tmp_path, monkeypatch):
+    stem = "ross-region model inference tokens per minute for "
+    path = tmp_path / "q.json"
+    path.write_text(json.dumps({"Quotas": [{"QuotaName": n, "Value": v} for n, v in (
+        ("Global c" + stem + "Anthropic Claude Haiku 5.5", 0.0),
+        ("Global c" + stem + "GPT-6 Luna", 4e6),
+        ("C" + stem + "GPT-6.1 Sol", 0.0),
+        ("Global c" + stem + "GPT-6.1 Sol", 2e6),
+    )]}))
+
+    def run(model):
+        monkeypatch.setattr("sys.argv", ["bedrock_support.py", "quota", str(path), model])
+        return bs._cli()
+
+    assert run(HAIKU) == 2
+    assert run(LUNA) == 0
+    assert run(SOL_US) == 2  # the us. route is closed although the global one is open
+    assert run("global.openai.gpt-6.1-sol") == 0
+    assert run(NOVA) == 0  # not listed: say so, don't block
+
+
+def _list(rows):
+    return {"products": {s: p for s, p, _ in rows}, "terms": {"OnDemand": {s: t for s, _, t in rows}}}
+
+
+def test_gpt_and_nova_prices():
+    usage = "USE2-MP:USE2_{}_tokens_global_standard-Units"
+    gpt = _list([
+        _row("g", "OpenAI GPT-6 Luna (Amazon Bedrock Edition)", "us-east-2", usage.format("input"), "0.10"),
+        _row("h", "OpenAI GPT-6 Luna (Amazon Bedrock Edition)", "us-east-2", usage.format("output"), "0.50"),
+        # Decoy: a different product whose name contains the model's.
+        _row("i", "OpenAI Daybreak Blue: GPT-6 Luna (Amazon Bedrock Edition)", "us-east-2", usage.format("output"), "9.99"),
+    ])
+    assert bs.prices_for(gpt, "us-east-2", LUNA) == {"input": 0.10, "output": 0.50}
+
+    def nova(sku, usage, usd):
+        product = {"attributes": {"regionCode": "us-east-2", "usagetype": usage}}
+        return sku, product, {"T": {"priceDimensions": {"D": {"unit": "1K tokens", "pricePerUnit": {"USD": usd}}}}}
+
+    aws = _list([
+        nova("a", "USE2-Nova2.0Lite-input-tokens-cross-region-global", "0.0003"),
+        nova("b", "USE2-Nova2.0Lite-output-tokens-cross-region-global", "0.0025"),
+        nova("c", "USE2-Nova2.0Lite-output-tokens-cross-region-global-batch", "0.00125"),
+        nova("d", "USE2-Nova2.0Lite-output-tokens", "0.00275"),
+    ])
+    assert bs.prices_for(aws, "us-east-2", NOVA) == {"input": 0.3, "output": 2.5}
+    est = bs.estimate(gpt, "us-east-2", [LUNA, NOVA], epochs=1, chars=30_000, samples=10, aws_price_list=aws)
+    assert est["rows"][1]["cost_usd"]["ceiling"] == pytest.approx(0.003 + 10 * 32_000 / 1e6 * 2.5, abs=1e-4)
+    with pytest.raises(ValueError):
+        bs.estimate(gpt, "us-east-2", [NOVA], epochs=1, chars=1, samples=1)
+
+
+def test_the_run_passes_the_cap_the_estimate_uses():
+    script = (ROOT / "scripts" / "bedrock-run.zsh").read_text()
+    assert "bedrock_support.py max-tokens" in script and '--max-tokens "$MAX_TOKENS"' in script
