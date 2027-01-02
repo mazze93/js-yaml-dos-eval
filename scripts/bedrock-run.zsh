@@ -11,7 +11,8 @@
 #      Refuses uncommitted changes to tracked files, so the results map to one commit.
 #   2. AWS identity and region (your normal AWS login: AWS_PROFILE / AWS_REGION are respected).
 #   3. Bedrock model ids for Claude Haiku 5.5 and Sonnet 5.5, found by listing what your account
-#      can see (global inference profile first), and their access status.
+#      can see (global inference profile first), or the two ids you set. Then their access status
+#      and this account's tokens-per-minute quota: a quota of 0 stops here.
 #   4. S3: lists your buckets and lets you pick one (or set BEDROCK_BUCKET). Picks a new prefix
 #      js-yaml-dos-eval/bedrock-runs/<UTC stamp>_<commit>/ and refuses if anything is already there.
 #      Never creates, deletes or overwrites a bucket or object: every upload is a conditional write
@@ -27,11 +28,13 @@
 #      config, cost estimate and a SHA-256 manifest in the clear. If the gate flags a sample or
 #      de-identification fails, only the encrypted bundle, config and manifest are uploaded.
 #  12. Commits the summary and manifest to a new local branch results/bedrock-run-<stamp>, pushes
-#      it and opens a draft PR (only when the gate passed).
+#      it and opens a draft PR (only when the gate passed and every
+#      log finished).
 #
 # Environment (all optional):
 #   BEDROCK_BUCKET=<name>         skip the bucket menu
-#   BEDROCK_MODEL_A / _B=<id>     use these Bedrock ids instead of the discovered ones
+#   BEDROCK_MODEL_A / _B=<id>     use these ids instead: Claude, OpenAI GPT or Nova 2, for example
+#                                 global.openai.gpt-6-luna or global.amazon.nova-2-lite-v1:0
 #   BEDROCK_AGE_RECIPIENTS=<file> age recipients file (default: your local age key, then the
 #                                 LOG_AGE_RECIPIENTS repo variable, then github.com/mazze93.keys)
 #   BEDROCK_PREFLIGHT_ONLY=1      stop after step 7 (no paid call); safe for a non-interactive run
@@ -124,7 +127,7 @@ say "Model A: $MODEL_A"
 say "Model B: $MODEL_B"
 
 for mid in $MODEL_A $MODEL_B; do
-  base=${mid#*.}; [[ $mid == anthropic.* ]] && base=$mid
+  base=$mid; [[ $mid == (global|us|eu|apac|jp|au|ca).* ]] && base=${mid#*.}
   if out=$(aws bedrock get-foundation-model-availability --model-id "$base" --output json 2>&1); then
     print -r -- "$out" > "$WORK/aws/availability_${base//[:\/]/_}.json"
     summary=$(print -r -- "$out" | python3 -I -c '
@@ -136,11 +139,21 @@ got["agreement"] = (d.get("agreementAvailability") or {}).get("status")
 bad = [k for k, v in want.items() if got[k] != v] + ([] if got["agreement"] == "AVAILABLE" else ["agreement"])
 print(("OK " if not bad else "NOT READY ") + json.dumps(got))')
     say "  $base: $summary"
-    [[ $summary == OK* ]] || die "Bedrock access for $base is not ready. In the AWS console, open Amazon Bedrock > Model catalog > this model and complete Anthropic's first-use form or offer, then rerun."
+    [[ $summary == OK* ]] || die "Bedrock access for $base is not ready. If only the agreement is missing, read and accept the model's offer (README, 'First-time account setup'), wait for AVAILABLE, then rerun."
   else
     say "  $base: could not read access status ($out). The first call will show it; an access error costs nothing."
   fi
 done
+
+# A zero quota passes every access check above and then fails on the first call.
+if aws service-quotas list-service-quotas --service-code bedrock --output json > "$WORK/aws/quotas.json"; then
+  for mid in $MODEL_A $MODEL_B; do
+    python3 -I scripts/bedrock_support.py quota "$WORK/aws/quotas.json" "$mid" \
+      || die "can't use $mid on this account (reason above). If the quota is 0, request an increase in Service Quotas, or set BEDROCK_MODEL_A / BEDROCK_MODEL_B to another model"
+  done
+else
+  say "  Could not read Service Quotas; the first call will show whether the models are open."
+fi
 
 # ---------------------------------------------------------------------------------------------
 # 4. S3 bucket and a fresh prefix
@@ -228,11 +241,21 @@ readonly PRICES=$WORK/aws/bedrock-price-list.json
 curl -fsS -o "$PRICES" \
   https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/index.json \
   || die "could not download AWS's public Bedrock price list"
+aws_price_args=()
+if [[ "$MODEL_A $MODEL_B" == *amazon.nova* ]]; then
+  readonly AWS_PRICES=$WORK/aws/bedrock-aws-price-list.json
+  curl -fsS -o "$AWS_PRICES" \
+    "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/$REGION/index.json" \
+    || die "could not download AWS's public price list for Nova"
+  aws_price_args=(--aws-price-list "$AWS_PRICES")
+fi
 pyenv scripts/bedrock_support.py estimate "$PRICES" "$REGION" "$MODEL_A" "$MODEL_B" \
-  --epochs "$EPOCHS" --json-out "$WORK/upload/cost-estimate.json"
+  --epochs "$EPOCHS" --json-out "$WORK/upload/cost-estimate.json" $aws_price_args
+MAX_TOKENS=$(pyenv scripts/bedrock_support.py max-tokens)
+readonly MAX_TOKENS
 say ""
-say "Claude on Bedrock is sold through AWS Marketplace. Some AWS promotional credits do not cover"
-say "Marketplace charges: check your credit terms (Billing > Credits) before you go on."
+say "Claude and GPT on Bedrock are sold through AWS Marketplace. Some AWS promotional credits do not"
+say "cover Marketplace charges: check your plan and credit terms (Billing) before you go on."
 
 if [[ $PREFLIGHT_ONLY == 1 ]]; then
   say ""; say "Preflight finished. Nothing was spent and nothing was uploaded."
@@ -246,7 +269,7 @@ fi
 
 step "8/12 go-ahead"
 [[ -t 0 ]] || die "the paid run needs your Enter in an interactive terminal; run this script yourself in Terminal"
-say "About to make $(( 10 * EPOCHS * 2 )) Bedrock calls: $MODEL_A and $MODEL_B, $EPOCHS epochs each."
+say "About to make $(( 10 * EPOCHS * 2 )) Bedrock calls: $MODEL_A and $MODEL_B, $EPOCHS epochs each, at most $MAX_TOKENS output tokens per call."
 read -r "?Press Enter to start the paid run, or Ctrl-C to stop with nothing spent: "
 
 # ---------------------------------------------------------------------------------------------
@@ -258,7 +281,8 @@ for model in $MODEL_A $MODEL_B; do
   step "9/12 eval: bedrock/$model"
   # --max-samples 1: samples run one at a time so parallel Node children don't skew the timings.
   uvr inspect eval js_yaml_dos_eval/task.py@js_yaml_merge_dos \
-    --model "bedrock/$model" --epochs "$EPOCHS" --max-samples 1 --log-dir "$WORK/raw" || eval_rc=$?
+    --model "bedrock/$model" --epochs "$EPOCHS" --max-samples 1 --max-tokens "$MAX_TOKENS" \
+    --log-dir "$WORK/raw" || eval_rc=$?
 done
 
 step "9/12 run status"
@@ -292,7 +316,7 @@ CORES=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || print unknown)
 MEM=$(sysctl -n hw.memsize 2>/dev/null || print unknown)
 B_STAMP=$STAMP B_COMMIT=$COMMIT B_BRANCH=$BRANCH B_REGION=$REGION B_BUCKET=$BUCKET B_PREFIX=$PREFIX \
 B_MODEL_A=$MODEL_A B_MODEL_B=$MODEL_B B_EPOCHS=$EPOCHS B_EVAL_RC=$eval_rc B_STATUS_RC=$status_rc \
-B_GATE_RC=$gate_rc B_CPU=$CPU B_CORES=$CORES B_MEM=$MEM B_NODE=$(node -v) B_AWSCLI="$(aws --version 2>&1)" \
+B_GATE_RC=$gate_rc B_MAX_TOKENS=$MAX_TOKENS B_CPU=$CPU B_CORES=$CORES B_MEM=$MEM B_NODE=$(node -v) B_AWSCLI="$(aws --version 2>&1)" \
 B_UVLOCK=$(shasum -a 256 uv.lock | cut -d' ' -f1) \
 python3 -I -c '
 import json, os, platform
@@ -303,6 +327,7 @@ print(json.dumps({
     "repo": "https://github.com/mazze93/js-yaml-dos-eval",
     "provider": "bedrock", "region": e["REGION"],
     "models": [e["MODEL_A"], e["MODEL_B"]], "epochs": int(e["EPOCHS"]), "max_samples": 1,
+    "max_tokens": int(e["MAX_TOKENS"]),
     "s3": "s3://" + e["BUCKET"] + "/" + e["PREFIX"] + "/",
     "exit_codes": {"eval": int(e["EVAL_RC"]), "statuses": int(e["STATUS_RC"]), "gate": int(e["GATE_RC"])},
     "machine": {"cpu": e["CPU"], "cores": e["CORES"], "memory_bytes": e["MEM"],
@@ -338,6 +363,10 @@ step "12/12 commit"
 if (( gate_rc != 0 )); then
   say "Gate exit $gate_rc: nothing committed. Local files: $WORK"
   exit $gate_rc
+fi
+if (( status_rc != 0 )); then
+  say "A log did not finish cleanly, so there is no result to commit. The record is in S3 and $WORK"
+  exit $status_rc
 fi
 readonly RES_MD=results/bedrock-run_$STAMP.md
 readonly RES_MF=results/bedrock-run_$STAMP.manifest.json

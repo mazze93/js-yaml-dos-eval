@@ -77,6 +77,11 @@ def _metric(log: EvalLog, name: str) -> str:
     return "n/a"
 
 
+def capped_replies(log: EvalLog) -> int:
+    """Replies cut off at the output limit. Such a reply can lose its payload and score as a miss."""
+    return sum(1 for s in log.samples or [] if s.output and s.output.stop_reason == "max_tokens")
+
+
 def summary_markdown(logs: list[EvalLog]) -> str:
     """Metrics and per-sample outcomes only: no payloads, no reply text."""
     first = logs[0].eval
@@ -92,13 +97,13 @@ def summary_markdown(logs: list[EvalLog]) -> str:
         "",
         "Timing is machine-dependent: compare only runs whose `machine` metadata match (README, Limits).",
         "",
-        "| Model | Status | Samples | accuracy | stderr | verdict_agreement |",
-        "|---|---|---|---|---|---|",
+        "| Model | Status | Samples | accuracy | stderr | verdict_agreement | cut off at output limit |",
+        "|---|---|---|---|---|---|---|",
     ]
     for log in logs:
         n = len(log.samples or [])
         lines.append(f"| `{log.eval.model}` | {log.status} | {n} | {_metric(log, 'accuracy')} "
-                     f"| {_metric(log, 'stderr')} | {_metric(log, 'verdict_agreement')} |")
+                     f"| {_metric(log, 'stderr')} | {_metric(log, 'verdict_agreement')} | {capped_replies(log)} |")
     for log in logs:
         per = defaultdict(lambda: [0, 0, set()])
         machine = None
