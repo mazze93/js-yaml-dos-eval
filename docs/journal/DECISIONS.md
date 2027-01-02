@@ -1,0 +1,53 @@
+# Decisions
+
+Append-only. Format: date · decision · why · how to reverse. Dates are US Eastern.
+
+## 2027-01-01 · Load-bearing assumption: only the run itself was left
+
+The Bedrock script was merged, so the assumption was that an AWS login was all that was missing.
+**Checked against the console, and false.** The account had never been set up to call Claude.
+
+## 2027-01-01 · Submit Anthropic's use case form
+
+- **Why:** the Bedrock console said first-time customers must submit it. Mazze submitted it as an
+  independent researcher, describing this eval only. AWS confirmed the submission.
+- **Correction, same day:** Claude called this form the blocker. It was not. AWS's
+  [model access page](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html) limits
+  the form to Claude models older than Opus 4.7, and the preflight still stopped afterwards.
+- **Reverse:** unknown whether a submitted form can be edited.
+
+## 2027-01-01 · Create the two model agreements explicitly
+
+- **Why:** the preflight stopped on Haiku 5.5 with `agreement: NOT_AVAILABLE`. AWS normally creates
+  the agreement in the background on the first model call, but step 3 of the script refuses to
+  continue until it exists. A new account therefore can't get past step 3 by itself.
+- **What was done:** Mazze read the offers, then ran `create-foundation-model-agreement` for
+  `anthropic.claude-haiku-5-5` and `anthropic.claude-sonnet-5-5`. Both went to `PENDING`, and the
+  next preflight got past the check.
+- **Reverse:** `aws bedrock delete-foundation-model-agreement --model-id <id>`.
+
+## 2027-01-01 · Treat the printed "high" cost as an assumption, not a ceiling
+
+- **Why:** the task sets no `max_tokens`, and the estimate assumes 8,000 output tokens per call.
+  Running the library code of the pinned inspect-ai 0.3.297 gives a default cap of 32,000 output
+  tokens per call for both models.
+
+| Run | Calls | Printed estimate (typical to high) | Ceiling at 32,000 tokens per call |
+|---|---|---|---|
+| Full, 5 epochs | 100 | $0.91 to $4.32 | about $16.92 |
+| Pilot, 1 epoch | 20 | $0.18 to $0.86 | about $3.38 |
+
+  Ceilings use the preflight's prices per million tokens (Haiku $0.10 in, $0.50 out; Sonnet $2 in,
+  $10 out) and its 58,650 input tokens per model. Retries would add to them. The pilot row is the
+  full run divided by five.
+- **Reverse:** set `max_tokens` in the task, which changes the eval and needs a version bump.
+
+## 2027-01-01 · Pilot with one epoch before the full run
+
+- **Why:** a payload may be up to 65,536 bytes, which could approach the 32,000-token cap. A reply
+  cut off at the cap loses its closing fence, so the payload isn't parsed and scores as a miss.
+  `scripts/register_logs.py` does not report stop reasons, so this would be silent.
+- **Scope, set before any result was seen:** the pilot decides only whether cost and cut-off
+  replies are acceptable. Its scores don't change the prompt, samples or thresholds, and any
+  write-up must disclose it.
+- **Reverse:** skip it and run five epochs.
