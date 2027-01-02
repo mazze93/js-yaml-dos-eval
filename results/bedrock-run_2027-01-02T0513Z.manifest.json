@@ -1,0 +1,35 @@
+{
+  "written": "2027-01-02T05:15:07Z",
+  "files": [
+    {
+      "path": "config.json",
+      "bytes": 937,
+      "sha256": "f9d4b9f506acba443b1d86698162382c2497bbc06278b038adbba8faebb8f5a2"
+    },
+    {
+      "path": "cost-estimate.json",
+      "bytes": 967,
+      "sha256": "641b6a6356a6c182c3a54eaf0d323580bc920aa058c49faca2a2bb88c4e8e873"
+    },
+    {
+      "path": "logs-raw-encrypted.tar.gz.age",
+      "bytes": 52859,
+      "sha256": "9e5936a9aad21dc5d78ba12fbd7c9f395e40aa0987db65695821d3230d7dbe70"
+    },
+    {
+      "path": "share/2027-01-02T05-15-03-00-00_js-yaml-merge-dos_RJQBBpSYPz4qmWEi9sbjc3.eval",
+      "bytes": 20430,
+      "sha256": "0b608d326165f79c000dda62a9f28b601f30d4fae781a76a0fb86e48d3822127"
+    },
+    {
+      "path": "share/2027-01-02T05-15-05-00-00_js-yaml-merge-dos_nMbhp8RaV8GJ9rGU7SEpKo.eval",
+      "bytes": 20450,
+      "sha256": "2fa31f3dd8b144c76256f2a115f985d49d10e5e7e4cecaec88f2973d7f0d6142"
+    },
+    {
+      "path": "summary.md",
+      "bytes": 843,
+      "sha256": "18a9308054d7858069462f44e06935ea5480455301e2af70070d608668a0c7fd"
+    }
+  ]
+}
