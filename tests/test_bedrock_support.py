@@ -91,3 +91,31 @@ def test_manifest_hashes_every_file_and_skips_itself(tmp_path):
     assert paths == ["config.json", "share/a.eval"]
     assert m["files"][1]["sha256"] == hashlib.sha256(b"one").hexdigest()
     json.dumps(m)  # serialisable
+
+
+def _account(value):
+    async def account_of(region):
+        if isinstance(value, Exception):
+            raise value
+        return value
+    return account_of
+
+
+def test_check_login_accepts_only_the_same_account():
+    assert bs.check_login("111122223333", "us-east-2", _account("111122223333")) is None
+    assert "different AWS accounts" in bs.check_login("111122223333", "us-east-2", _account("444455556666"))
+
+
+def test_check_login_reports_why_python_cannot_sign_in():
+    problem = bs.check_login("111122223333", "us-east-2", _account(RuntimeError("Missing Dependency: x")))
+    assert "RuntimeError" in problem and "Missing Dependency" in problem
+
+
+def test_bedrock_extra_installs_botocore_crt():
+    """botocore reads an `aws login` session only with its crt extra (awscrt)."""
+    import tomllib
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    assert "botocore[crt]" in project["optional-dependencies"]["bedrock"]
+    lock = tomllib.loads((ROOT / "uv.lock").read_text())
+    assert "awscrt" in {p["name"] for p in lock["package"]}

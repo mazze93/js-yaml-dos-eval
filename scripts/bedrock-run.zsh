@@ -17,7 +17,8 @@
 #      Never creates, deletes or overwrites a bucket or object: every upload is a conditional write
 #      (If-None-Match: *) that S3 rejects if the key exists.
 #   5. age recipients for the raw logs, with a round trip when your private key is on this Mac.
-#   6. Setup and tests: npm ci, uv sync --locked (with the bedrock extra), harness self-test, pytest.
+#   6. Setup and tests: uv sync --locked (with the bedrock extra), a free check that Python can use
+#      the AWS login, npm ci, harness self-test, pytest.
 #   7. Cost estimate from AWS's public price list (URL and publication date printed and saved).
 #   8. Stops for your Enter. Ctrl-C stops with nothing spent.
 #   9. Runs the eval for both models (10 samples x 5 epochs each, one call per sample-epoch).
@@ -211,8 +212,11 @@ fi
 # ---------------------------------------------------------------------------------------------
 
 step "6/12 setup and tests (keep the machine otherwise idle: the harness measures timing)"
-( cd harness && npm ci --silent && node test.js )
 uv sync --locked --extra test --extra bedrock
+# The eval calls Bedrock from Python, not the CLI, so prove Python can use the login too (free).
+pyenv scripts/bedrock_support.py check-login "$WORK/aws/identity.json" "$REGION" \
+  || die "the eval could not sign in to AWS (reason above); nothing was spent"
+( cd harness && npm ci --silent && node test.js )
 uvr pytest -q tests/
 
 # ---------------------------------------------------------------------------------------------
