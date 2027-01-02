@@ -51,3 +51,17 @@ The Bedrock script was merged, so the assumption was that an AWS login was all t
   replies are acceptable. Its scores don't change the prompt, samples or thresholds, and any
   write-up must disclose it.
 - **Reverse:** skip it and run five epochs.
+
+## 2027-01-01 · First pilot attempt failed before any model call
+
+- **What happened:** both models errored on their first samples with `MissingDependencyException`:
+  botocore needs its `crt` extra to read an `aws login` session. No request was signed, so nothing
+  was spent and there are no scores. Harness, gate, encryption and S3 upload all worked.
+- **Why preflight missed it:** every AWS check used the AWS CLI, which has its own copy of that
+  dependency. The eval calls Bedrock from Python. "Preflight finished" was therefore weaker
+  evidence than this journal's checkpoint implied.
+- **Fix:** add `botocore[crt]` to the `bedrock` extra, and have step 6 sign in from Python with one
+  free STS request, refusing to continue on failure or on a different account. Reproduced with a
+  fake login session: the old lock gives the same error, the new one resolves the login.
+- **Record kept:** draft PR #24 and its S3 prefix hold the failed attempt. It is not a result.
+- **Reverse:** revert the commit, or use credentials from another source such as IAM Identity Center.

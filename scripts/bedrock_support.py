@@ -1,17 +1,18 @@
-"""Helpers for scripts/bedrock-run.zsh: model matching, cost estimate, run status, manifest.
+"""Helpers for scripts/bedrock-run.zsh: model matching, login check, cost estimate, run status, manifest.
 
 Usage (from the repo root, inside the project's uv environment):
 
     uv run python scripts/bedrock_support.py pick-model <family> <profiles.json> <models.json>
+    uv run python scripts/bedrock_support.py check-login <identity.json> <region>
     uv run python scripts/bedrock_support.py estimate <price_list.json> <region> <model_id>... [--epochs N]
     uv run python scripts/bedrock_support.py statuses <raw_log_dir>
     uv run python scripts/bedrock_support.py manifest <dir> --out <manifest.json>
 
 Each subcommand is a pure read of its inputs plus one printed or written result. Nothing here calls
-AWS or a model: the zsh script fetches the AWS JSON and passes it in, so this file can be tested
-offline (tests/test_bedrock_support.py).
+a model, and only check-login calls AWS (one free STS request). The zsh script fetches the other AWS
+JSON and passes it in, so this file can be tested offline (tests/test_bedrock_support.py).
 
-Exit codes: 0 ok, 2 bad input or no match, 5 (statuses) a log did not finish with status success.
+Exit codes: 0 ok, 2 bad input, no match or an unusable login, 5 (statuses) a log did not finish with status success.
 """
 
 from __future__ import annotations
@@ -60,6 +61,34 @@ def pick_model(wanted: str, profile_ids: list[str], model_ids: list[str]) -> str
 def base_model_id(model_id: str) -> str:
     """Strip an inference-profile prefix: `global.anthropic.x` -> `anthropic.x`."""
     return model_id[model_id.index("anthropic."):] if "anthropic." in model_id else model_id
+
+
+# ---------------------------------------------------------------------------------------------
+# Login check
+# ---------------------------------------------------------------------------------------------
+
+async def _sts_account(region: str) -> str:
+    """The account id Python signs in as, through the same library Inspect's Bedrock provider uses."""
+    from aiobotocore.session import get_session
+
+    async with get_session().create_client("sts", region_name=region) as sts:
+        return (await sts.get_caller_identity())["Account"]
+
+
+def check_login(expected_account: str, region: str, account_of=_sts_account) -> str | None:
+    """None if Python can use the AWS login and it is the CLI's account, else the reason it can't.
+
+    The AWS CLI working proves nothing about Python: on 2027-01-01 the CLI passed every preflight
+    step while botocore could not read the same `aws login` session, so the run failed on call one."""
+    import asyncio
+
+    try:
+        account = asyncio.run(account_of(region))
+    except Exception as e:  # any failure here would also stop the eval's first call
+        return f"Python can't use this AWS login: {type(e).__name__}: {e}"
+    if account != expected_account:
+        return "Python and the AWS CLI are signed in to different AWS accounts"
+    return None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -201,6 +230,10 @@ def _cli() -> int:
     pm.add_argument("profiles", type=Path, help="aws bedrock list-inference-profiles JSON")
     pm.add_argument("models", type=Path, help="aws bedrock list-foundation-models JSON")
 
+    cl = sub.add_parser("check-login")
+    cl.add_argument("identity", type=Path, help="aws sts get-caller-identity JSON")
+    cl.add_argument("region")
+
     es = sub.add_parser("estimate")
     es.add_argument("price_list", type=Path)
     es.add_argument("region")
@@ -226,6 +259,14 @@ def _cli() -> int:
             print(f"no Bedrock id found for claude-{a.family}", file=sys.stderr)
             return 2
         print(hit)
+        return 0
+
+    if a.cmd == "check-login":
+        problem = check_login(json.loads(a.identity.read_text())["Account"], a.region)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 2
+        print("Python login OK: same AWS account as the CLI.")
         return 0
 
     if a.cmd == "estimate":

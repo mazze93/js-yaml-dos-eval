@@ -15,8 +15,9 @@ test = ["pytest"]
 # an anthropic/ run stops at "Anthropic API requires optional dependencies" before any call.
 anthropic = ["anthropic"]
 # Amazon Bedrock (scripts/bedrock-run.zsh). Inspect's bedrock provider imports aiobotocore and
-# checks for 2.18.0 or newer.
-bedrock = ["aiobotocore>=2.18.0"]
+# checks for 2.18.0 or newer. The crt extra lets botocore read an `aws login` session; without it
+# every call stops at "Using the login credential provider requires an additional dependency".
+bedrock = ["aiobotocore>=2.18.0", "botocore[crt]"]
 
 [project.entry-points.inspect_ai]
 js_yaml_dos_eval = "js_yaml_dos_eval.task"
